@@ -6,6 +6,7 @@ import functools
 import gzip
 import importlib.metadata
 import itertools
+import re
 import sys
 import time
 from base64 import urlsafe_b64encode
@@ -433,6 +434,40 @@ def _expand_params(protocol, host, version, projects_json, api_key=None):
     )
     http_client.session.close()
     return spec
+
+
+# element-fraction filter keys, e.g. formula__Li__lte; mirrors the server's
+# `^formula__([A-Za-z]{1,2})$` filter, which accepts any case
+_ELEM_FRACTION_KEY = re.compile(r"^formula__([A-Za-z]{1,2})__(.+)$")
+
+
+def _normalize_formula_filters(query: dict) -> dict:
+    """Capitalize element symbols in element-fraction filter keys.
+
+    The server capitalizes the element itself (`formula__li__lte` is the same
+    filter as `formula__Li__lte`), but the expanded swagger spec only contains
+    the capitalized names, so bravado would reject any other spelling.
+
+    Args:
+        query (dict): query parameters, left unmodified
+
+    Returns:
+        dict: copy of `query` with normalized element-fraction keys
+
+    Raises:
+        MPContribsClientError: if two spellings of the same filter are given
+            different values
+    """
+    normalized: dict = {}
+    for key, value in query.items():
+        if match := _ELEM_FRACTION_KEY.match(key):
+            key = f"formula__{match[1].capitalize()}__{match[2]}"
+            if key in normalized and normalized[key] != value:
+                raise MPContribsClientError(
+                    f"Conflicting values for {key}: {normalized[key]!r} and {value!r}"
+                )
+        normalized[key] = value
+    return normalized
 
 
 @functools.lru_cache(maxsize=1)
@@ -1729,7 +1764,7 @@ class ContribsClient(SwaggerClient):
         Returns:
             List of contributions
         """
-        query = query or {}
+        query = _normalize_formula_filters(query or {})
 
         if self.project and "project" not in query:
             query["project"] = self.project

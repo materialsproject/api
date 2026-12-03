@@ -21,7 +21,12 @@ from jsonschema.exceptions import ValidationError
 from pymatgen.core import Element
 
 import mp_api.client.contribs.client as contribs_client
-from mp_api.client.contribs.client import ContribsClient, _expand_params
+from mp_api.client.contribs.client import (
+    ContribsClient,
+    _expand_params,
+    _normalize_formula_filters,
+)
+from mp_api.client.core.exceptions import MPContribsClientError
 
 HOST = "localhost:10000"
 FORMULA_REGEX = "^formula__([A-Za-z]{1,2})$"
@@ -238,17 +243,95 @@ def test_query_contributions_sends_element_fraction_filter(fake_server):
     assert sent["project"] == ["proj"]
 
 
+@pytest.mark.parametrize(
+    "key, expected",
+    [
+        ("formula__li__lte", "formula__Li__lte"),
+        ("formula__LI__gte", "formula__Li__gte"),
+        ("formula__lI__gt", "formula__Li__gt"),
+        ("formula__Li__lt", "formula__Li__lt"),
+        ("formula__o__lte", "formula__O__lte"),
+        # bad operators/elements keep their (normalized) name for bravado to reject
+        ("formula__li__eq", "formula__Li__eq"),
+        ("formula__xx__lte", "formula__Xx__lte"),
+    ],
+)
+def test_normalize_formula_filters_capitalizes_element(key, expected):
+    assert _normalize_formula_filters({key: 0.5}) == {expected: 0.5}
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "formula",
+        "formula__in",
+        "formula__not__in",
+        "formula__contains",
+        "formula__not__icontains",
+        "data__li__value__lte",
+        "project",
+        "formula__Lit__lte",  # 3 letters: not an element-fraction key
+    ],
+)
+def test_normalize_formula_filters_leaves_other_keys(key):
+    assert _normalize_formula_filters({key: "x"}) == {key: "x"}
+
+
+def test_normalize_formula_filters_does_not_mutate_input():
+    query = {"formula__li__lte": 0.5, "project": "proj"}
+    assert _normalize_formula_filters(query) == {
+        "formula__Li__lte": 0.5,
+        "project": "proj",
+    }
+    assert query == {"formula__li__lte": 0.5, "project": "proj"}
+
+
+def test_normalize_formula_filters_same_value_spellings_merge():
+    query = {"formula__li__lte": 0.5, "formula__Li__lte": 0.5}
+    assert _normalize_formula_filters(query) == {"formula__Li__lte": 0.5}
+
+
+def test_query_contributions_normalizes_element_case(fake_server):
+    client = ContribsClient(host=HOST, headers={"a": "b"}, project="proj")
+    query = {"formula__li__lte": 0.5, "formula__O__gte": 0.1}
+
+    result = client.query_contributions(query=query)
+
+    assert result == {"data": [], "total_count": 0}
+    [sent] = fake_server["queries"]
+    assert sent["formula__Li__lte"] == ["0.5"]
+    assert sent["formula__O__gte"] == ["0.1"]
+    assert "formula__li__lte" not in sent
+    # caller's query is not modified (no key rewrite, no injected project)
+    assert query == {"formula__li__lte": 0.5, "formula__O__gte": 0.1}
+
+
 # ---------------------------------------------------------------------------
 # error cases
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
+    "query",
+    [
+        {"formula__li__lte": 0.5, "formula__Li__lte": 0.3},
+        {"formula__Li__lte": 0.3, "formula__LI__lte": 0.5},
+    ],
+)
+def test_conflicting_element_case_spellings_rejected(fake_server, query):
+    with pytest.raises(MPContribsClientError, match="Conflicting values"):
+        _normalize_formula_filters(query)
+
+    client = ContribsClient(host=HOST, headers={"a": "b"}, project="proj")
+    with pytest.raises(MPContribsClientError, match="formula__Li__lte"):
+        client.query_contributions(query=query)
+    assert fake_server["queries"] == []
+
+
+@pytest.mark.parametrize(
     "kwarg",
     [
         "formula__Xx__lte",  # not an element
-        "formula__li__lte",  # element symbols are case sensitive client-side
-        "formula__LI__lte",
         "formula__Li__eq",  # operator the server does not support
         "formula__Li__ne",
         "formula__Li",  # missing operator
@@ -296,6 +379,10 @@ def test_query_contributions_with_invalid_element_does_not_hit_server(fake_serve
 
     with pytest.raises(SwaggerMappingError, match="formula__Xx__lte"):
         client.query_contributions(query={"formula__Xx__lte": 0.5})
+    with pytest.raises(SwaggerMappingError, match="formula__Xx__lte"):
+        client.query_contributions(query={"formula__xx__lte": 0.5})
+    with pytest.raises(SwaggerMappingError, match="formula__Li__eq"):
+        client.query_contributions(query={"formula__li__eq": 0.5})
     with pytest.raises(ValidationError):
         client.query_contributions(query={"formula__Li__lte": "half"})
 
