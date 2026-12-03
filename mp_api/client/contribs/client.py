@@ -6,6 +6,7 @@ import functools
 import gzip
 import importlib.metadata
 import itertools
+import re
 import sys
 import time
 from base64 import urlsafe_b64encode
@@ -38,6 +39,7 @@ from jsonschema.exceptions import ValidationError
 from pint.errors import DimensionalityError
 from pyisemail import is_email
 from pyisemail.diagnosis import BaseDiagnosis
+from pymatgen.core import Element
 from pymatgen.core import Structure as PmgStructure
 from requests.exceptions import RequestException
 from requests_futures.sessions import FuturesSession
@@ -352,6 +354,11 @@ def _raw_specs(protocol, host, version):
     ),
 )
 def _expand_params(protocol, host, version, projects_json, api_key=None):
+    """Expands regex-like parameters (data__* and formula__*) into their exhaustive list-counterparts.
+
+    We need to make these flexible "^name__*__{op}" fields concrete to query against, otherwise
+    we would attempt to match against the literal regex from the apispec.
+    """
     columns = {"string": [], "number": []}
     projects = orjson.loads(projects_json)
     query = {"project__in": ",".join(projects)}
@@ -378,22 +385,31 @@ def _expand_params(protocol, host, version, projects_json, api_key=None):
     raw_params = resource.pop("parameters")
     params = {}
 
+    def _add_concrete_param(param_name: str, regex_param: dict) -> None:
+        # copy the regex-named param spec under a concrete name bravado can match
+        if param_name not in params:
+            param_spec = {
+                k: v for k, v in regex_param.items() if k not in ["name", "description"]
+            }
+            param_spec["name"] = param_name
+            params[param_name] = param_spec
+
     for param in raw_params:
+        # Create query parameters for all Project.columns values
         if param["name"].startswith("^data__"):
             op = param["name"].rsplit("$__", 1)[-1]
             typ = param["type"]
             key = "number" if typ == "number" else "string"
 
             for column in columns[key]:
-                param_name = f"{column}__{op}"
-                if param_name not in params:
-                    param_spec = {
-                        k: v
-                        for k, v in param.items()
-                        if k not in ["name", "description"]
-                    }
-                    param_spec["name"] = param_name
-                    params[param_name] = param_spec
+                _add_concrete_param(f"{column}__{op}", param)
+        # Create query parameters for each element/operator combination
+        elif param["name"].startswith("^formula__"):
+            # element-fraction filters, e.g. `^formula__([A-Za-z]{1,2})$__lte`
+            # -> formula__Li__lte, formula__Fe__lte, ... for every element
+            op = param["name"].rsplit("$__", 1)[-1]
+            for element in Element:
+                _add_concrete_param(f"formula__{element.value}__{op}", param)
         else:
             params[param["name"]] = param
 
@@ -418,6 +434,40 @@ def _expand_params(protocol, host, version, projects_json, api_key=None):
     )
     http_client.session.close()
     return spec
+
+
+# element-fraction filter keys, e.g. formula__Li__lte; mirrors the server's
+# `^formula__([A-Za-z]{1,2})$` filter, which accepts any case
+_ELEM_FRACTION_KEY = re.compile(r"^formula__([A-Za-z]{1,2})__(.+)$")
+
+
+def _normalize_formula_filters(query: dict) -> dict:
+    """Capitalize element symbols in element-fraction filter keys.
+
+    The server capitalizes the element itself (`formula__li__lte` is the same
+    filter as `formula__Li__lte`), but the expanded swagger spec only contains
+    the capitalized names, so bravado would reject any other spelling.
+
+    Args:
+        query (dict): query parameters, left unmodified
+
+    Returns:
+        dict: copy of `query` with normalized element-fraction keys
+
+    Raises:
+        MPContribsClientError: if two spellings of the same filter are given
+            different values
+    """
+    normalized: dict = {}
+    for key, value in query.items():
+        if match := _ELEM_FRACTION_KEY.match(key):
+            key = f"formula__{match[1].capitalize()}__{match[2]}"
+            if key in normalized and normalized[key] != value:
+                raise MPContribsClientError(
+                    f"Conflicting values for {key}: {normalized[key]!r} and {value!r}"
+                )
+        normalized[key] = value
+    return normalized
 
 
 @functools.lru_cache(maxsize=1)
@@ -1714,7 +1764,7 @@ class ContribsClient(SwaggerClient):
         Returns:
             List of contributions
         """
-        query = query or {}
+        query = _normalize_formula_filters(query or {})
 
         if self.project and "project" not in query:
             query["project"] = self.project
