@@ -38,6 +38,7 @@ from jsonschema.exceptions import ValidationError
 from pint.errors import DimensionalityError
 from pyisemail import is_email
 from pyisemail.diagnosis import BaseDiagnosis
+from pymatgen.core import Element
 from pymatgen.core import Structure as PmgStructure
 from requests.exceptions import RequestException
 from requests_futures.sessions import FuturesSession
@@ -352,6 +353,11 @@ def _raw_specs(protocol, host, version):
     ),
 )
 def _expand_params(protocol, host, version, projects_json, api_key=None):
+    """Expands regex-like parameters (data__* and formula__*) into their exhaustive list-counterparts.
+
+    We need to make these flexible "^name__*__{op}" fields concrete to query against, otherwise
+    we would attempt to match against the literal regex from the apispec.
+    """
     columns = {"string": [], "number": []}
     projects = orjson.loads(projects_json)
     query = {"project__in": ",".join(projects)}
@@ -378,22 +384,31 @@ def _expand_params(protocol, host, version, projects_json, api_key=None):
     raw_params = resource.pop("parameters")
     params = {}
 
+    def _add_concrete_param(param_name: str, regex_param: dict) -> None:
+        # copy the regex-named param spec under a concrete name bravado can match
+        if param_name not in params:
+            param_spec = {
+                k: v for k, v in regex_param.items() if k not in ["name", "description"]
+            }
+            param_spec["name"] = param_name
+            params[param_name] = param_spec
+
     for param in raw_params:
+        # Create query parameters for all Project.columns values
         if param["name"].startswith("^data__"):
             op = param["name"].rsplit("$__", 1)[-1]
             typ = param["type"]
             key = "number" if typ == "number" else "string"
 
             for column in columns[key]:
-                param_name = f"{column}__{op}"
-                if param_name not in params:
-                    param_spec = {
-                        k: v
-                        for k, v in param.items()
-                        if k not in ["name", "description"]
-                    }
-                    param_spec["name"] = param_name
-                    params[param_name] = param_spec
+                _add_concrete_param(f"{column}__{op}", param)
+        # Create query parameters for each element/operator combination
+        elif param["name"].startswith("^formula__"):
+            # element-fraction filters, e.g. `^formula__([A-Za-z]{1,2})$__lte`
+            # -> formula__Li__lte, formula__Fe__lte, ... for every element
+            op = param["name"].rsplit("$__", 1)[-1]
+            for element in Element:
+                _add_concrete_param(f"formula__{element.value}__{op}", param)
         else:
             params[param["name"]] = param
 
