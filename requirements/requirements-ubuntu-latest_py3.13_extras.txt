@@ -128,7 +128,7 @@ fastmcp==4.1.8
     # via mp-api (pyproject.toml)
 fastmcp-slim[client,server]==4.1.8
     # via fastmcp
-filelock==4.2.10
+filelock==4.3.0
     # via
     #   python-discovery
     #   virtualenv
@@ -327,7 +327,7 @@ numpy==2.5.4
     #   tifffile
 openapi-pydantic==0.6.0
     # via fastmcp-slim
-opentelemetry-api==1.45.2
+opentelemetry-api==1.46.1
     # via
     #   fastmcp-slim
     #   mcp
@@ -691,7 +691,7 @@ uvicorn==0.54.0
     # via
     #   fastmcp-slim
     #   mcp
-virtualenv==21.15.6
+virtualenv==21.16.0
     # via pre-commit
 watchfiles==1.3.0
     # via fastmcp-slim
