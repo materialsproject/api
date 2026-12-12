@@ -39,13 +39,49 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">pymatgen.core.periodic_table</span><span class="w"> </span><span class="kn">import</span> <span class="n">Element</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">mp_api.client.core</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseRester</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">mp_api.client.core._display</span><span class="w"> </span><span class="kn">import</span> <span class="n">mp_deprecation</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mp_api.client.core._display</span><span class="w"> </span><span class="kn">import</span> <span class="n">mp_deprecation</span><span class="p">,</span> <span class="n">mp_warning</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mp_api.client.core._external</span><span class="w"> </span><span class="kn">import</span> <span class="n">user_stacklevel</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">mp_api.client.core.exceptions</span><span class="w"> </span><span class="kn">import</span> <span class="n">MPRestError</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">mp_api.client.core.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">_shortlist</span>
 
 <span class="k">if</span> <span class="n">TYPE_CHECKING</span><span class="p">:</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span>
 
     <span class="kn">from</span><span class="w"> </span><span class="nn">emmet.core.types.enums</span><span class="w"> </span><span class="kn">import</span> <span class="n">XasEdge</span><span class="p">,</span> <span class="n">XasType</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_validate_spectrum_ids</span><span class="p">(</span><span class="n">spectrum_ids</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""Normalize XAS spectrum IDs, dropping (and reporting) the invalid ones.</span>
+
+<span class="sd">    Args:</span>
+<span class="sd">        spectrum_ids (list[str]) : spectrum IDs, e.g. "mp-149-XANES-Si-K"</span>
+
+<span class="sd">    Returns:</span>
+<span class="sd">        list[str] : the valid IDs, normalized, in their input order</span>
+
+<span class="sd">    Raises:</span>
+<span class="sd">        MPRestError: if none of the IDs is valid.</span>
+<span class="sd">    """</span>
+    <span class="n">valid</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="n">invalid</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">spectrum_id</span> <span class="ow">in</span> <span class="n">spectrum_ids</span><span class="p">:</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">valid</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">validate_xas_spectrum_id</span><span class="p">(</span><span class="n">spectrum_id</span><span class="p">)))</span>
+        <span class="k">except</span> <span class="ne">ValueError</span><span class="p">:</span>
+            <span class="n">invalid</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">repr</span><span class="p">(</span><span class="n">spectrum_id</span><span class="p">))</span>
+
+    <span class="k">if</span> <span class="n">invalid</span><span class="p">:</span>
+        <span class="n">mp_warning</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"Ignoring invalid XAS spectrum IDs: </span><span class="si">{</span><span class="n">_shortlist</span><span class="p">(</span><span class="n">invalid</span><span class="p">)</span><span class="si">}</span><span class="s2">. Spectrum IDs "</span>
+            <span class="s2">"are '&lt;task ID&gt;-&lt;spectrum type&gt;-&lt;element&gt;-&lt;edge&gt;', e.g. "</span>
+            <span class="s2">"'mp-149-XANES-Si-K'."</span><span class="p">,</span>
+            <span class="n">stacklevel</span><span class="o">=</span><span class="n">user_stacklevel</span><span class="p">(),</span>
+        <span class="p">)</span>
+    <span class="k">if</span> <span class="n">spectrum_ids</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">valid</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">MPRestError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"No valid XAS spectrum IDs to query (ignored: </span><span class="si">{</span><span class="n">_shortlist</span><span class="p">(</span><span class="n">invalid</span><span class="p">)</span><span class="si">}</span><span class="s2">)."</span>
+        <span class="p">)</span>
+    <span class="k">return</span> <span class="n">valid</span>
 
 
 <div class="viewcode-block" id="XASRester">
@@ -137,15 +173,7 @@
             <span class="k">if</span> <span class="p">(</span><span class="n">v</span> <span class="o">:=</span> <span class="n">_locals</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">k</span><span class="p">))</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
                 <span class="n">_v</span> <span class="o">=</span> <span class="p">[</span><span class="n">v</span><span class="p">]</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">v</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="k">else</span> <span class="n">v</span>
                 <span class="k">if</span> <span class="n">k</span> <span class="o">==</span> <span class="s2">"spectrum_ids"</span><span class="p">:</span>
-                    <span class="k">try</span><span class="p">:</span>
-                        <span class="k">for</span> <span class="n">spectrum_id</span> <span class="ow">in</span> <span class="n">k</span><span class="p">:</span>
-                            <span class="n">validate_xas_spectrum_id</span><span class="p">(</span><span class="n">spectrum_id</span><span class="p">)</span>
-                    <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
-                        <span class="k">raise</span> <span class="n">MPRestError</span><span class="p">(</span>
-                            <span class="sa">f</span><span class="s2">"At least one spectrum_id in: </span><span class="si">{</span><span class="n">_v</span><span class="si">}</span><span class="s2"> is invalid."</span>
-                            <span class="s2">" Try using the validate_xas_spectrum_id function from emmet.core.xas"</span>
-                            <span class="s2">" to test your inputs."</span>
-                        <span class="p">)</span>
+                    <span class="n">_v</span> <span class="o">=</span> <span class="n">_validate_spectrum_ids</span><span class="p">(</span><span class="n">_v</span><span class="p">)</span>
 
                 <span class="n">query_params</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="o">=</span> <span class="s2">","</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">_v</span><span class="p">)</span>
 
