@@ -6,13 +6,49 @@ from emmet.core.xas import XASDoc, validate_xas_spectrum_id
 from pymatgen.core.periodic_table import Element
 
 from mp_api.client.core import BaseRester
-from mp_api.client.core._display import mp_deprecation
+from mp_api.client.core._display import mp_deprecation, mp_warning
+from mp_api.client.core._external import user_stacklevel
 from mp_api.client.core.exceptions import MPRestError
+from mp_api.client.core.utils import _shortlist
 
 if TYPE_CHECKING:
     from typing import Any
 
     from emmet.core.types.enums import XasEdge, XasType
+
+
+def _validate_spectrum_ids(spectrum_ids: list[str]) -> list[str]:
+    """Normalize XAS spectrum IDs, dropping (and reporting) the invalid ones.
+
+    Args:
+        spectrum_ids (list[str]) : spectrum IDs, e.g. "mp-149-XANES-Si-K"
+
+    Returns:
+        list[str] : the valid IDs, normalized, in their input order
+
+    Raises:
+        MPRestError: if none of the IDs is valid.
+    """
+    valid: list[str] = []
+    invalid: list[str] = []
+    for spectrum_id in spectrum_ids:
+        try:
+            valid.append(str(validate_xas_spectrum_id(spectrum_id)))
+        except ValueError:
+            invalid.append(repr(spectrum_id))
+
+    if invalid:
+        mp_warning(
+            f"Ignoring invalid XAS spectrum IDs: {_shortlist(invalid)}. Spectrum IDs "
+            "are '<task ID>-<spectrum type>-<element>-<edge>', e.g. "
+            "'mp-149-XANES-Si-K'.",
+            stacklevel=user_stacklevel(),
+        )
+    if spectrum_ids and not valid:
+        raise MPRestError(
+            f"No valid XAS spectrum IDs to query (ignored: {_shortlist(invalid)})."
+        )
+    return valid
 
 
 class XASRester(BaseRester):
@@ -100,15 +136,7 @@ class XASRester(BaseRester):
             if (v := _locals.get(k)) is not None:
                 _v = [v] if isinstance(v, str) else v
                 if k == "spectrum_ids":
-                    try:
-                        for spectrum_id in k:
-                            validate_xas_spectrum_id(spectrum_id)
-                    except Exception:
-                        raise MPRestError(
-                            f"At least one spectrum_id in: {_v} is invalid."
-                            " Try using the validate_xas_spectrum_id function from emmet.core.xas"
-                            " to test your inputs."
-                        )
+                    _v = _validate_spectrum_ids(_v)
 
                 query_params[k] = ",".join(_v)
 
