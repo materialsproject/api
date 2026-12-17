@@ -1023,12 +1023,6 @@ class ContribsClient(SwaggerClient):
     ) -> MPCDict | ContribsReference:
         """Submit a literature reference (DOI) associated with MP materials.
 
-        Associates a DOI with MP materials via `mp_ids` and/or
-        `chemical_systems` (at least one is required). The contributor is
-        recorded server-side from the authenticated API key. Resubmitting an
-        existing DOI merges its `mp_ids` and `chemical_systems` into the existing
-        reference rather than creating a duplicate.
-
         Args:
             doi (str): DOI of the reference
             mp_ids (list): associated MP identifiers
@@ -1040,10 +1034,6 @@ class ContribsClient(SwaggerClient):
         """
         mp_ids = mp_ids or []
         chemical_systems = chemical_systems or []
-        if not mp_ids and not chemical_systems:
-            raise MPContribsClientError(
-                "Provide at least one of `mp_ids` or `chemical_systems`."
-            )
 
         reference = ContribsReference(
             doi=doi, mp_ids=mp_ids, chemical_systems=chemical_systems
@@ -1056,9 +1046,12 @@ class ContribsClient(SwaggerClient):
             raise MPContribsClientError(resp["error"])
 
         return (
-            _convert_to_model(  # type: ignore[return-value]
-                [resp], ContribsReference, model_name=CONTRIBS_DOC_NAME
-            )[0]
+            cast(
+                ContribsReference,
+                _convert_to_model(
+                    [resp], ContribsReference, model_name=CONTRIBS_DOC_NAME
+                )[0],
+            )
             if self.use_document_model
             else MPCDict(resp)
         )
@@ -1096,11 +1089,14 @@ class ContribsClient(SwaggerClient):
 
         if total_pages < 2 or ("page" in query):
             return (
-                _convert_to_model(  # type: ignore[return-value]
-                    ret["data"],
-                    ContribsReference,
-                    model_name=CONTRIBS_DOC_NAME,
-                    requested_fields=fields,
+                cast(
+                    "list[ContribsReference]",
+                    _convert_to_model(
+                        ret["data"],
+                        ContribsReference,
+                        model_name=CONTRIBS_DOC_NAME,
+                        requested_fields=fields,
+                    ),
                 )
                 if self.use_document_model
                 else ret["data"]
@@ -1129,11 +1125,14 @@ class ContribsClient(SwaggerClient):
         )
 
         return (
-            _convert_to_model(  # type: ignore[return-value]
-                ret["data"],
-                ContribsReference,
-                model_name=CONTRIBS_DOC_NAME,
-                requested_fields=fields,
+            cast(
+                "list[ContribsReference]",
+                _convert_to_model(
+                    ret["data"],
+                    ContribsReference,
+                    model_name=CONTRIBS_DOC_NAME,
+                    requested_fields=fields,
+                ),
             )
             if self.use_document_model
             else ret["data"]

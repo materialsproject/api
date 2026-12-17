@@ -108,11 +108,18 @@ def test_reference_mutable_default_lists_not_shared():
 # --------------------------------------------------------------------------
 
 
-def test_submit_reference_requires_mp_ids_or_chemical_systems(client):
-    with pytest.raises(MPContribsClientError, match="at least one"):
-        client.submit_reference("10.1038/nphys1170")
-    # fails fast, before any request is issued
-    client.references.createReference.assert_not_called()
+def test_submit_reference_allows_bare_doi(client):
+    client.references.createReference.return_value.result.return_value = _ref()
+
+    client.submit_reference("10.1038/nphys1170")
+
+    client.references.createReference.assert_called_once()
+    payload = client.references.createReference.call_args.kwargs["reference"]
+    assert payload == {
+        "doi": "10.1038/nphys1170",
+        "mp_ids": [],
+        "chemical_systems": [],
+    }
 
 
 def test_submit_reference_sends_only_client_supplied_fields(client):
