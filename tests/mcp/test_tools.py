@@ -2,6 +2,7 @@ import numpy as np
 from pymatgen.core import Composition
 import pytest
 
+from mp_api._test_utils import requires_api_key
 from mp_api.mcp._schemas import SearchOutput, FetchResult, MaterialMetadata
 from mp_api.mcp.tools import MPCoreMCP
 
@@ -17,6 +18,7 @@ def test_chem_sys_parsing():
         )
 
 
+@requires_api_key
 def test_core_search_tools():
     with MPCoreMCP() as mcp_tools:
         search_results = mcp_tools.search("Ga-W")
@@ -38,6 +40,7 @@ def test_core_search_tools():
     )
 
 
+@requires_api_key
 def test_core_fetch_tools():
     with MPCoreMCP() as mcp_tools:
         fetch_results = mcp_tools.fetch("Ir2 Br6")

@@ -20,8 +20,12 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from typing import Any
 
+# NOTE: CI injects `env: MP_API_KEY: ${{ secrets... }}`, which always *defines*
+# the variable; an empty/unset secret yields "" (not unset). Skip on any falsy
+# value so live-API tests are skipped—not run keyless and 401'd—when no usable
+# key is present.
 requires_api_key = pytest.mark.skipif(
-    os.getenv("MP_API_KEY") is None,
+    not os.getenv("MP_API_KEY"),
     reason="No API key found.",
 )
 

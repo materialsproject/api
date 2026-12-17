@@ -1,9 +1,11 @@
 import pytest
 
+from mp_api._test_utils import requires_api_key
 from mp_api.client.core.exceptions import MPRestError
 from mp_api.mcp.utils import _NeedsMPClient
 
 
+@requires_api_key
 def test_mix_in():
     test_class = _NeedsMPClient()
     assert test_class.client.api_key is not None
