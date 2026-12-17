@@ -201,6 +201,28 @@ class ContribsProject(_DictLikeAccess):
         }
 
 
+class ContribsReference(_DictLikeAccess):
+    """Define schema for an MP Contribs reference (literature DOI)."""
+
+    doi: str | None = None
+    mp_ids: list[str] = []
+    chemical_systems: list[str] = []
+    contributed_by: str | None = None
+    id: str | None = None
+
+    def to_draft(self) -> dict[str, Any]:
+        """Payload for submission: only client-supplied fields.
+
+        `contributed_by` is set server-side from the authenticated API key and
+        `id` is server-assigned, so both are stripped from the payload.
+        """
+        return {
+            k: v
+            for k, v in self.model_dump().items()
+            if k not in {"contributed_by", "id"}
+        }
+
+
 class ContribMeta(_DictLikeAccess):
     """Store metadata about a contributed structure, table, or attachment."""
 

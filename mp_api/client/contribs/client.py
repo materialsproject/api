@@ -59,6 +59,7 @@ from mp_api.client.contribs.schemas import (
     CONTRIBS_DOC_NAME,
     ContribData,
     ContribsProject,
+    ContribsReference,
     QueryResult,
 )
 from mp_api.client.contribs.settings import MPCC_SETTINGS
@@ -1013,6 +1014,129 @@ class ContribsClient(SwaggerClient):
         resp = self.projects.deleteProjectByName(pk=name).result()
         if resp and "error" in resp:
             raise MPContribsClientError(resp["error"])
+
+    def submit_reference(
+        self,
+        doi: str,
+        mp_ids: list[str] | None = None,
+        chemical_systems: list[str] | None = None,
+    ) -> MPCDict | ContribsReference:
+        """Submit a literature reference (DOI) associated with MP materials.
+
+        Args:
+            doi (str): DOI of the reference
+            mp_ids (list): associated MP identifiers
+            chemical_systems (list): associated chemical systems
+
+        Returns:
+            The created/updated reference as a validated `ContribsReference`
+                (use_document_model = True) or `dict` (otherwise).
+        """
+        mp_ids = mp_ids or []
+        chemical_systems = chemical_systems or []
+
+        reference = ContribsReference(
+            doi=doi, mp_ids=mp_ids, chemical_systems=chemical_systems
+        )
+        payload = reference.to_draft()
+        self._is_valid_payload("Reference", payload)
+        resp = self.references.createReference(reference=payload).result()
+
+        if resp.get("error"):
+            raise MPContribsClientError(resp["error"])
+
+        return (
+            cast(
+                ContribsReference,
+                _convert_to_model(
+                    [resp], ContribsReference, model_name=CONTRIBS_DOC_NAME
+                )[0],
+            )
+            if self.use_document_model
+            else MPCDict(resp)
+        )
+
+    def query_references(
+        self,
+        query: dict | None = None,
+        fields: list | None = None,
+        sort: str | None = None,
+        timeout: int = -1,
+    ) -> list[MPCDict] | list[ContribsReference]:
+        """Query references.
+
+        See `client.available_query_params(resource="references")` for the valid
+        keyword arguments used in `query`.
+
+        Args:
+            query (dict): optional query to select references
+            fields (list): list of fields to include in response
+            sort (str): field to sort by; prepend +/- for asc/desc order
+            timeout (int): cancel remaining requests if timeout exceeded (in seconds)
+
+        Returns:
+            List of references as validated `ContribsReference`s
+                (use_document_model = True) and `dict`s (otherwise).
+        """
+        query = dict(query or {})
+        if fields:
+            query["_fields"] = fields
+        if sort:
+            query["_sort"] = sort
+
+        ret = self.references.queryReferences(**query).result()  # first page
+        total_count, total_pages = ret["total_count"], ret["total_pages"]
+
+        if total_pages < 2 or ("page" in query):
+            return (
+                cast(
+                    "list[ContribsReference]",
+                    _convert_to_model(
+                        ret["data"],
+                        ContribsReference,
+                        model_name=CONTRIBS_DOC_NAME,
+                        requested_fields=fields,
+                    ),
+                )
+                if self.use_document_model
+                else ret["data"]
+            )
+
+        # comma-join list-valued params (e.g. `_fields`, `*__in`) for the
+        # remaining pages fetched via `_get_future`
+        query.update({k: ",".join(v) for k, v in query.items() if isinstance(v, list)})
+
+        queries = []
+        for page in range(2, total_pages + 1):
+            queries.append(deepcopy(query))
+            queries[-1]["page"] = page
+
+        futures = [
+            self._get_future(i, q, rel_url="references") for i, q in enumerate(queries)
+        ]
+        responses = _run_futures(
+            futures,
+            total=total_count,
+            timeout=timeout,
+            disable=self.mute_progress_bars,
+        )
+        ret["data"].extend(
+            [entry for resp in responses.values() for entry in resp["result"]["data"]]
+        )
+
+        return (
+            cast(
+                "list[ContribsReference]",
+                _convert_to_model(
+                    ret["data"],
+                    ContribsReference,
+                    model_name=CONTRIBS_DOC_NAME,
+                    requested_fields=fields,
+                ),
+            )
+            if self.use_document_model
+            else ret["data"]
+        )
 
     def get_contribution(
         self, cid: str, fields: list | None = None

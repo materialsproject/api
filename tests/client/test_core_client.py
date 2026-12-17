@@ -97,6 +97,7 @@ def test_warnings_exceptions():
         MaterialsRester()._get_all_documents({}, num_chunks=-1)
 
 
+@requires_api_key
 def test_regression_batching():
     # See https://github.com/materialsproject/api/pull/1077
     # This test ensures that queries with batched input
