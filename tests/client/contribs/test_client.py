@@ -23,6 +23,10 @@ def test_validate_email():
     ),
 )
 def test_mock():
+    # Dummy 32-char key so the test is hermetic and doesn't depend on an
+    # ambient MP_API_KEY/PMG_MAPI_KEY being present to satisfy the auth guard.
+    api_key = "a" * 32
+
     host = "localhost:10000"
     with ContribsClient(host=host, headers={"a": "b"}) as client:
         spec = client.swagger_spec
@@ -35,7 +39,7 @@ def test_mock():
         assert spec.user_defined_formats["email"] == email_format
 
     host = "contribs-apis:10000"
-    with ContribsClient(host=host) as client:
+    with ContribsClient(host=host, api_key=api_key) as client:
         spec = client.swagger_spec
         headers = spec.http_client.session.headers
         assert headers.get("Content-Type") == "application/json"
@@ -45,7 +49,7 @@ def test_mock():
         assert spec.user_defined_formats["email"] == email_format
 
     host = "192.168.0.40:10000"
-    with ContribsClient(host=host) as client:
+    with ContribsClient(host=host, api_key=api_key) as client:
         spec = client.swagger_spec
         headers = spec.http_client.session.headers
         assert headers.get("Content-Type") == "application/json"
@@ -55,5 +59,5 @@ def test_mock():
         assert spec.user_defined_formats["email"] == email_format
 
     with pytest.raises(ValueError):
-        with ContribsClient(host="not.valid.org") as client:
+        with ContribsClient(host="not.valid.org", api_key=api_key) as client:
             spec = client.swagger_spec
