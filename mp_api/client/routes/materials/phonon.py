@@ -2,11 +2,18 @@ from __future__ import annotations
 
 import logging
 from collections import defaultdict
+from functools import cached_property
 from typing import TYPE_CHECKING
 
 from emmet.core.band_theory import BSPathType
 from emmet.core.mpid import AlphaID
-from emmet.core.phonon import PhononBS, PhononBSDOSDoc, PhononBSDOSTask, PhononDOS
+from emmet.core.phonon import (
+    PhononBS,
+    PhononBSDOSDoc,
+    PhononBSDOSTask,
+    PhononDOS,
+    phonon_version_key,
+)
 
 from mp_api.client.core import BaseRester, MPRestError
 from mp_api.client.core._display import status
@@ -24,12 +31,41 @@ logger = logging.getLogger(__name__)
 # Order in which phonon methods are tried when the caller doesn't pick one
 _METHOD_PREFERENCE = ("pheasy", "dfpt")
 
+# The phonon tables hold every release of the Harmonic Phonon Database,
+# partitioned by `version`. Data without a release version (e.g., dfpt) has a
+# null `version`.
+_BUCKET = "materialsproject-parsed"
+_PREFIX = "core/phonon"
+_TABLE_LABELS = {
+    "tasks": "ph_tasks",
+    "bandstructures": "ph_bandstructure",
+    "dos": "ph_dos",
+    "force-constants": "ph_force_constants",
+}
+
+
+def _normalize_version(version: str) -> str:
+    """The release label of a version, e.g., "v1.2" for "1.2" or " V1.2 ".
+
+    Raises:
+        MPRestError: if `version` is not a release version.
+    """
+    try:
+        key = phonon_version_key(version.lower())
+    except ValueError as exc:
+        raise MPRestError(
+            f"Invalid phonon database version {version!r}, expected e.g. 'v1.2'."
+        ) from exc
+    return "v" + ".".join(str(part) for part in key)
+
 
 class PhononRester(BaseRester):
     _summary_rester: SummaryRester | None = None
     suffix = "materials/phonon"
     document_model = PhononBSDOSTask  # type: ignore
     primary_key = "identifier"
+    # `version` partitions are phonon database releases, not core materials database versions
+    partitioned_by_db_version = False
 
     @property
     def summary_rester(self) -> SummaryRester:
@@ -46,6 +82,76 @@ class PhononRester(BaseRester):
             )
         return self._summary_rester
 
+    # --- S3 tables -----------------------------------------------------------
+
+    def _phonon_table(self, table: str) -> str:
+        """The catalog label of a phonon table (tasks, bandstructures, dos or force-constants)."""
+        label, _ = self._get_delta_table(
+            _BUCKET, f"{_PREFIX}/{table}/", label=_TABLE_LABELS[table]
+        )
+        return label
+
+    def _s3_location(self) -> tuple[str, str, str]:
+        return "phonon", _BUCKET, f"{_PREFIX}/tasks"
+
+    @cached_property
+    def _latest_version(self) -> str | None:
+        """The newest release version in the tasks table, None if there is none.
+
+        Read once, from the partitions of the Delta log.
+        """
+        label = self._phonon_table("tasks")
+        counts = self.delta_catalog.partition_row_counts(label, "version") or {}
+        releases = []
+        for value, rows in counts.items():
+            if not rows or not isinstance(value, str):
+                continue
+            try:
+                phonon_version_key(value)
+            except ValueError:
+                logger.warning(f"Ignoring invalid phonon database version {value!r}")
+                continue
+            releases.append(value)
+        return max(releases, key=phonon_version_key, default=None)
+
+    def _version_condition(self, version: str | None) -> str:
+        """SQL condition selecting a release version, or "" for no restriction.
+
+        `version=None` selects the latest release and data without a version.
+        A given version selects that release only.
+
+        Raises:
+            MPRestError: if the version is invalid.
+        """
+        if version is not None:
+            return f"AND version = '{_normalize_version(version)}'"
+        if (latest := self._latest_version) is None:
+            return ""
+        return f"AND (version = '{latest}' OR version IS NULL)"
+
+    def _phonon_rows(
+        self,
+        table: str,
+        identifier: str,
+        phonon_method: str,
+        version: str | None,
+        extra_condition: str = "",
+    ) -> list[dict[str, Any]]:
+        """The rows of one calculation of a phonon table."""
+        label = self._phonon_table(table)
+        phonon_id = str(AlphaID(identifier.split("-")[-1], padlen=8))
+        query = f"""
+            SELECT *
+            FROM   {label}
+            WHERE  identifier='{phonon_id}'
+            AND    phonon_method='{phonon_method}'
+            {self._version_condition(version)}
+            {extra_condition}
+        """
+        return self._query_delta_single(query, label=label).to_pylist(
+            maps_as_pydicts="strict"
+        )
+
     def search(
         self,
         identifiers: str | list[str] | None = None,
@@ -55,6 +161,7 @@ class PhononRester(BaseRester):
         chunk_size: int = 1000,
         all_fields: bool = True,
         fields: list[str] | None = None,
+        version: str | list[str] | None = None,
     ) -> list[PhononBSDOSTask] | list[dict]:
         """Query phonon docs using a variety of search criteria.
 
@@ -75,6 +182,10 @@ class PhononRester(BaseRester):
             all_fields (bool): Whether to return all fields in the document. Defaults to True.
             fields (list[str]): List of fields in PhononBSDOSTask to return data for.
                 Default is identifier, last_updated, and formula_pretty if all_fields is False.
+            version (str | list[str]): Release version(s) of Materials Project's Harmonic
+                Phonon Database (e.g., "v1.2"). By default only the latest release is returned,
+                plus data without a release version (e.g., dfpt). Explicit versions
+                return exactly those releases.
 
         Returns:
             ([PhononBSDOSTask], [dict]) List of phonon documents or dictionaries.
@@ -137,6 +248,12 @@ class PhononRester(BaseRester):
 
         if phonon_method and phonon_method in {"dfpt", "phonopy", "pheasy"}:
             query_params["phonon_method"] = phonon_method
+
+        if version:
+            query_params["version"] = ",".join(
+                _normalize_version(v)
+                for v in ([version] if isinstance(version, str) else version)
+            )
 
         query_params = {
             entry: query_params[entry]
@@ -291,28 +408,15 @@ class PhononRester(BaseRester):
         identifier: str,
         phonon_method: str,
         path_type: str | BSPathType | None,
+        version: str | None = None,
     ) -> PhononBS | dict[str, Any] | None:
         """The band structure, or None if there is none for this calculation."""
-        ph_bs_lbl, _ = self._get_delta_table(
-            "materialsproject-parsed",
-            "phonon/electronic-structure/bandstructures/",
-            label="ph_bandstructure",
+        extra = f"AND path_convention='{path_type}'" if path_type else ""
+        rows = self._phonon_rows(
+            "bandstructures", identifier, phonon_method, version, extra
         )
-
-        query = f"""
-            SELECT *
-            FROM   {ph_bs_lbl}
-            WHERE  identifier='{str(AlphaID(identifier.split("-")[-1], padlen=8))}'
-            AND    phonon_method='{phonon_method}'
-        """
-
-        if path_type:
-            query += f"\nAND path_convention='{path_type}'"
-
-        table = self._query_delta_single(query, label=ph_bs_lbl)
-        deser = table.to_pylist(maps_as_pydicts="strict")
-        if deser and deser[0].get("bandstructure") is not None:
-            bs = deser[0]["bandstructure"]
+        if rows and rows[0].get("bandstructure") is not None:
+            bs = rows[0]["bandstructure"]
             return PhononBS(**bs) if self.use_document_model else bs
         return None
 
@@ -321,6 +425,7 @@ class PhononRester(BaseRester):
         identifier: str,
         phonon_method: str,
         path_type: str | BSPathType = BSPathType.setyawan_curtarolo,
+        version: str | None = None,
     ) -> PhononBS | dict[str, Any]:
         """Get the phonon band structure pymatgen object associated with a given phonon ID and phonon method.
 
@@ -329,6 +434,8 @@ class PhononRester(BaseRester):
             phonon_method (str): phonon method, i.e. pheasy or dfpt
             path_type (BSPathType or str): k-path selection convention for the band structure.
                 dfpt band structures only exist for setyawan_curtarolo.
+            version (str or None): release version of Materials Project's Harmonic Phonon
+                Database, e.g. "v1.2". By default the latest release.
 
         Returns:
             bandstructure (PhononBS): PhononBS object
@@ -337,7 +444,9 @@ class PhononRester(BaseRester):
             f"Fetching the {phonon_method} phonon band structure for {identifier}...",
             enabled=not self.mute_progress_bars,
         ):
-            bs = self._fetch_bandstructure(identifier, phonon_method, path_type)
+            bs = self._fetch_bandstructure(
+                identifier, phonon_method, path_type, version
+            )
         if bs is None:
             raise MPRestError(
                 f"No phonon bandstructure data found for {identifier=} and {phonon_method=}"
@@ -350,6 +459,7 @@ class PhononRester(BaseRester):
         material_id: str,
         phonon_method: Literal["pheasy", "dfpt"] | None = None,
         path_type: str | BSPathType = BSPathType.setyawan_curtarolo,
+        version: str | None = None,
     ) -> PhononBS | dict[str, Any]:
         """Get the phonon band structure pymatgen object associated with a given material ID.
 
@@ -362,6 +472,9 @@ class PhononRester(BaseRester):
                 is never replaced.
             path_type (BSPathType or str): k-path selection convention for the band structure.
                 pheasy has all conventions; dfpt only has setyawan_curtarolo.
+            version (str or None): release version of Materials Project's Harmonic Phonon
+                Database, e.g. "v1.2". By default the latest release. dfpt data has
+                no release version, so it is not used when a version is given.
 
         Returns:
             bandstructure (PhononBS): PhononBS object
@@ -380,44 +493,32 @@ class PhononRester(BaseRester):
             )
             _, _, bs = self._first_available(
                 candidates,
-                lambda pid, method: self._fetch_bandstructure(pid, method, pt),
+                lambda pid, method: self._fetch_bandstructure(pid, method, pt, version),
                 "band structure",
                 material_id,
             )
         return bs
 
     def _fetch_dos(
-        self, identifier: str, phonon_method: str
+        self, identifier: str, phonon_method: str, version: str | None = None
     ) -> PhononDOS | dict[str, Any] | None:
         """The DOS, or None if there is none for this calculation."""
-        ph_dos_lbl, _ = self._get_delta_table(
-            "materialsproject-parsed",
-            "phonon/electronic-structure/dos/",
-            label="ph_dos",
-        )
-
-        query = f"""
-            SELECT *
-            FROM   {ph_dos_lbl}
-            WHERE  identifier='{str(AlphaID(identifier.split("-")[-1], padlen=8))}'
-            AND    phonon_method='{phonon_method}'
-        """
-
-        table = self._query_delta_single(query, label=ph_dos_lbl)
-        deser = table.to_pylist(maps_as_pydicts="strict")
-        if deser and deser[0].get("dos") is not None:
-            dos = deser[0]["dos"]
+        rows = self._phonon_rows("dos", identifier, phonon_method, version)
+        if rows and rows[0].get("dos") is not None:
+            dos = rows[0]["dos"]
             return PhononDOS(**dos) if self.use_document_model else dos
         return None
 
     def get_dos_from_phonon_id(
-        self, identifier: str, phonon_method: str
+        self, identifier: str, phonon_method: str, version: str | None = None
     ) -> PhononDOS | dict[str, Any]:
         """Get the phonon dos pymatgen object associated with a given phonon ID and phonon method.
 
         Arguments:
             identifier (str): Phonon ID for the phonon dos calculation
             phonon_method (str): phonon method, i.e. pheasy or dfpt
+            version (str or None): release version of Materials Project's Harmonic Phonon
+                Database, e.g. "v1.2". By default the latest release.
 
         Returns:
             dos (PhononDOS): PhononDOS object
@@ -426,7 +527,7 @@ class PhononRester(BaseRester):
             f"Fetching the {phonon_method} phonon DOS for {identifier}...",
             enabled=not self.mute_progress_bars,
         ):
-            dos = self._fetch_dos(identifier, phonon_method)
+            dos = self._fetch_dos(identifier, phonon_method, version)
         if dos is None:
             raise MPRestError(
                 f"No phonon dos data found for {identifier=} and {phonon_method=}"
@@ -437,6 +538,7 @@ class PhononRester(BaseRester):
         self,
         material_id: str,
         phonon_method: Literal["pheasy", "dfpt"] | None = None,
+        version: str | None = None,
     ) -> PhononDOS | dict[str, Any]:
         """Get the phonon dos pymatgen object associated with a given material ID.
 
@@ -446,6 +548,9 @@ class PhononRester(BaseRester):
                 the method is chosen from the material's data: pheasy if it has it,
                 otherwise dfpt. If the pheasy calculation has no DOS, the dfpt one
                 is used (with a warning). A method passed explicitly is never replaced.
+            version (str or None): release version of Materials Project's Harmonic Phonon
+                Database, e.g. "v1.2". By default the latest release. dfpt data has
+                no release version, so it is not used when a version is given.
 
         Returns:
             dos (PhononDOS): PhononDOS object
@@ -460,41 +565,32 @@ class PhononRester(BaseRester):
         ):
             candidates = self._phonon_candidates(material_id, "DOS", phonon_method)
             _, _, dos = self._first_available(
-                candidates, self._fetch_dos, "DOS", material_id
+                candidates,
+                lambda pid, method: self._fetch_dos(pid, method, version),
+                "DOS",
+                material_id,
             )
         return dos
 
     def _fetch_forceconstants(
-        self, identifier: str, phonon_method: str
+        self, identifier: str, phonon_method: str, version: str | None = None
     ) -> list[list[Matrix3D]] | None:
         """The force constants, or None if there are none for this calculation."""
-        ph_fc_lbl, _ = self._get_delta_table(
-            "materialsproject-parsed",
-            "phonon/force-constants/",
-            label="ph_force_constants",
-        )
-
-        query = f"""
-            SELECT *
-            FROM   {ph_fc_lbl}
-            WHERE  identifier='{str(AlphaID(identifier.split("-")[-1], padlen=8))}'
-            AND    phonon_method='{phonon_method}'
-        """
-
-        table = self._query_delta_single(query, label=ph_fc_lbl)
-        deser = table.to_pylist(maps_as_pydicts="strict")
-        if deser and deser[0].get("force_constants") is not None:
-            return deser[0]["force_constants"]
+        rows = self._phonon_rows("force-constants", identifier, phonon_method, version)
+        if rows and rows[0].get("force_constants") is not None:
+            return rows[0]["force_constants"]
         return None
 
     def get_forceconstants_from_phonon_id(
-        self, identifier: str, phonon_method: str
+        self, identifier: str, phonon_method: str, version: str | None = None
     ) -> list[list[Matrix3D]]:
         """Get the force constants associated with a given phonon ID and phonon method.
 
         Arguments:
             identifier (str): Phonon ID for the force constants calculation
             phonon_method (str): phonon method. Only pheasy calculations have force constants.
+            version (str or None): release version of Materials Project's Harmonic Phonon
+                Database, e.g. "v1.2". By default the latest release.
 
         Returns:
             force constants (list[list[Matrix3D]]): force constants
@@ -503,7 +599,7 @@ class PhononRester(BaseRester):
             f"Fetching the {phonon_method} force constants for {identifier}...",
             enabled=not self.mute_progress_bars,
         ):
-            fcs = self._fetch_forceconstants(identifier, phonon_method)
+            fcs = self._fetch_forceconstants(identifier, phonon_method, version)
         if fcs is None:
             raise MPRestError(
                 f"No phonon force constants data found for {identifier=} and {phonon_method=}"
@@ -511,7 +607,7 @@ class PhononRester(BaseRester):
         return fcs
 
     def get_forceconstants_from_material_id(
-        self, material_id: str, phonon_method: str
+        self, material_id: str, phonon_method: str, version: str | None = None
     ) -> list[list[Matrix3D]]:
         """Get the force constants associated with a given material ID and phonon method.
 
@@ -519,6 +615,8 @@ class PhononRester(BaseRester):
             material_id (str): Materials Project ID for a material
             phonon_method (str): phonon method. Only pheasy calculations have
                 force constants; passing dfpt raises an error.
+            version (str or None): release version of Materials Project's Harmonic Phonon
+                Database, e.g. "v1.2". By default the latest release.
 
         Returns:
             force constants (list[list[Matrix3D]]): force constants
@@ -535,15 +633,38 @@ class PhononRester(BaseRester):
                 material_id, "force constants", phonon_method
             )
             _, _, fcs = self._first_available(
-                candidates, self._fetch_forceconstants, "force constants", material_id
+                candidates,
+                lambda pid, method: self._fetch_forceconstants(pid, method, version),
+                "force constants",
+                material_id,
             )
         return fcs
+
+    def _doc_and_dos(
+        self, identifier: str, phonon_method: str, version: str | None
+    ) -> tuple[dict[str, Any], Any] | None:
+        """The phonon document and the DOS of a calculation, of the same release.
+
+        The release is the one of the document, which the API chooses.
+
+        Returns:
+            tuple of the document and the DOS, or None if either is missing.
+        """
+        docs = self.search(
+            identifiers=identifier, phonon_method=phonon_method, version=version
+        )
+        if not docs or not docs[0]:
+            return None
+        doc: dict[str, Any] = docs[0]  # type: ignore[assignment]
+        dos = self._fetch_dos(identifier, phonon_method, doc.get("version") or version)
+        return None if dos is None else (doc, dos)
 
     def compute_thermo_quantities(
         self,
         material_id: str | None = None,
         phonon_method: Literal["pheasy", "dfpt"] | None = None,
         identifier: str | None = None,
+        version: str | None = None,
     ):
         """Compute thermodynamical quantities for a given phonon ID or material ID and phonon_method.
 
@@ -555,6 +676,8 @@ class PhononRester(BaseRester):
             phonon_method (str): phonon method, i.e. pheasy or dfpt. With `material_id`,
                 the method is chosen from the material's data (pheasy, then dfpt)
                 unless given; the first phonon ID of the method is used.
+            version (str): release version of Materials Project's Harmonic Phonon
+                Database, e.g. "v1.2". By default the latest release.
 
         Returns:
             quantities (dict): thermodynamical quantities
@@ -577,8 +700,13 @@ class PhononRester(BaseRester):
                     candidates = self._phonon_candidates(
                         material_id, "DOS", phonon_method
                     )
-                    phonon_method_used, identifier, ph_dos = self._first_available(
-                        candidates, self._fetch_dos, "DOS", material_id
+                    phonon_method_used, identifier, (doc, ph_dos) = (
+                        self._first_available(
+                            candidates,
+                            lambda pid, method: self._doc_and_dos(pid, method, version),
+                            "DOS",
+                            material_id,
+                        )
                     )
                     phonon_method = phonon_method_used  # type: ignore[assignment]
                 else:
@@ -587,16 +715,18 @@ class PhononRester(BaseRester):
                             f"Could not resolve a phonon identifier or method "
                             f"for {identifier=} ({phonon_method=})."
                         )
-                    ph_dos = self.get_dos_from_phonon_id(identifier, phonon_method)
-
-                docs = self.search(identifiers=identifier, phonon_method=phonon_method)
-                if not docs or not docs[0]:
-                    raise MPRestError("No phonon document found")
+                    found = self._doc_and_dos(identifier, phonon_method, version)
+                    if found is None:
+                        raise MPRestError(
+                            f"No phonon document and DOS found for {identifier=} "
+                            f"and {phonon_method=}"
+                        )
+                    doc, ph_dos = found
 
                 self.use_document_model = True
-                docs[0]["phonon_dos"] = ph_dos  # type: ignore[index]
-                doc = PhononBSDOSDoc(**docs[0])  # type: ignore[arg-type, index]
+                doc["phonon_dos"] = ph_dos
+                phonon_doc = PhononBSDOSDoc(**doc)
         finally:
             self.use_document_model = use_document_model
         # below: same as numpy.linspace(0,800,100) but written out for mypy
-        return doc.compute_thermo_quantities([i * 800 / 99 for i in range(100)])
+        return phonon_doc.compute_thermo_quantities([i * 800 / 99 for i in range(100)])

@@ -708,7 +708,7 @@ def _location(cls):
             "static-collections/synth-descriptions",
         ),
         ("materials/eos", "materialsproject-build", "static-collections/eos"),
-        ("materials/phonon", "materialsproject-build", "static-collections/phonon"),
+        ("materials/phonon", "materialsproject-parsed", "core/phonon/tasks"),
         ("molecules/summary", "materialsproject-build", "static-collections/molecules"),
         ("molecules/jcesr", "materialsproject-build", "static-collections/jcesr"),
     ],

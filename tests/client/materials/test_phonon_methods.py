@@ -245,7 +245,7 @@ def test_thermo_quantities_resolve_the_method(make, monkeypatch):
     rester, calls = make(PHEASY_ONLY)
     seen = {}
 
-    def fake_search(identifiers, phonon_method):
+    def fake_search(identifiers, phonon_method, version=None):
         seen.update(identifiers=identifiers, phonon_method=phonon_method)
         return [{"identifier": identifiers}]
 
@@ -289,23 +289,27 @@ def mpr(monkeypatch):
 def test_mprester_shortcuts_pass_everything_through(mpr, monkeypatch):
     seen = {}
 
-    def bs(self, material_id, phonon_method=None, path_type=None):
-        seen["bs"] = (material_id, phonon_method, path_type)
+    def bs(self, material_id, phonon_method=None, path_type=None, version=None):
+        seen["bs"] = (material_id, phonon_method, path_type, version)
         return "bs"
 
-    def dos(self, material_id, phonon_method=None):
-        seen["dos"] = (material_id, phonon_method)
+    def dos(self, material_id, phonon_method=None, version=None):
+        seen["dos"] = (material_id, phonon_method, version)
         return "dos"
 
     monkeypatch.setattr(PhononRester, "get_bandstructure_from_material_id", bs)
     monkeypatch.setattr(PhononRester, "get_dos_from_material_id", dos)
 
     assert mpr.get_phonon_bandstructure_by_material_id("mp-x") == "bs"
-    assert seen["bs"] == ("mp-x", None, BSPathType.setyawan_curtarolo)
+    assert seen["bs"] == ("mp-x", None, BSPathType.setyawan_curtarolo, None)
     mpr.get_phonon_bandstructure_by_material_id("mp-x", "dfpt", "hinuma")
-    assert seen["bs"] == ("mp-x", "dfpt", "hinuma")
+    assert seen["bs"] == ("mp-x", "dfpt", "hinuma", None)
+    mpr.get_phonon_bandstructure_by_material_id("mp-x", version="v1.1")
+    assert seen["bs"][3] == "v1.1"
 
     assert mpr.get_phonon_dos_by_material_id("mp-x") == "dos"
-    assert seen["dos"] == ("mp-x", None)
+    assert seen["dos"] == ("mp-x", None, None)
     mpr.get_phonon_dos_by_material_id("mp-x", phonon_method="pheasy")
-    assert seen["dos"] == ("mp-x", "pheasy")
+    assert seen["dos"] == ("mp-x", "pheasy", None)
+    mpr.get_phonon_dos_by_material_id("mp-x", version="v1.2")
+    assert seen["dos"] == ("mp-x", None, "v1.2")
