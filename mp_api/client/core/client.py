@@ -88,7 +88,6 @@ STATIC_COLLECTIONS = [
     "grain-boundaries",
     "jcesr",
     "molecules",
-    "phonon",
     "snls",
     "surface-properties",
     "synth-descriptions",
@@ -391,6 +390,8 @@ class BaseRester(_Rester):
     document_model: type[BaseModel] = _DictLikeAccess
     primary_key: str = "material_id"
     delta_backed: bool = True
+    # Whether a `version` partition of the S3 table is a database version
+    partitioned_by_db_version: bool = True
 
     def __init__(
         self,
@@ -986,7 +987,11 @@ class BaseRester(_Rester):
         # Load the remote table to learn its partitioning and versions.
         # Full downloads are one-off, always start from the latest snapshot.
         tbl_lbl, tbl = self._get_delta_table(bucket, prefix, label=label, refresh=True)
-        version_counts = self.delta_catalog.partition_row_counts(tbl_lbl)
+        version_counts = (
+            self.delta_catalog.partition_row_counts(tbl_lbl)
+            if self.partitioned_by_db_version
+            else None
+        )
         versioned = version_counts is not None
 
         version: str | None = None
@@ -1063,7 +1068,7 @@ class BaseRester(_Rester):
         # Every column except the partition column, in the document model's
         # order. The partition value goes in the directory name.
         schema = self._download_schema()
-        if "version" in schema.names:
+        if self.partitioned_by_db_version and "version" in schema.names:
             schema = schema.remove(schema.get_field_index("version"))
         file_options = ds.ParquetFileFormat().make_write_options(compression="zstd")
         data_dir = (
