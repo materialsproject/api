@@ -12,6 +12,7 @@ from emmet.core.phonon import (
     PhononBSDOSDoc,
     PhononBSDOSTask,
     PhononDOS,
+    PhononMethod,
     phonon_version_key,
 )
 
@@ -57,6 +58,35 @@ def _normalize_version(version: str) -> str:
             f"Invalid phonon database version {version!r}, expected e.g. 'v1.2'."
         ) from exc
     return "v" + ".".join(str(part) for part in key)
+
+
+def _validated_method(phonon_method: str) -> str:
+    """`phonon_method` if it is a phonon method, e.g., "pheasy".
+
+    Raises:
+        MPRestError: otherwise.
+    """
+    if phonon_method not in {m.value for m in PhononMethod}:
+        raise MPRestError(
+            f"Invalid phonon method {phonon_method!r}, expected one of "
+            f"{', '.join(m.value for m in PhononMethod)}."
+        )
+    return phonon_method
+
+
+def _validated_path_type(path_type: str | BSPathType) -> str:
+    """The name of a k-path convention, e.g., "hinuma", from a name (of any case) or `BSPathType`.
+
+    Raises:
+        MPRestError: if it is not a k-path convention.
+    """
+    try:
+        return BSPathType(path_type).value
+    except ValueError as exc:
+        raise MPRestError(
+            f"Invalid path type {path_type!r}, expected one of "
+            f"{', '.join(p.value for p in BSPathType)}."
+        ) from exc
 
 
 class PhononRester(BaseRester):
@@ -138,6 +168,7 @@ class PhononRester(BaseRester):
         extra_condition: str = "",
     ) -> list[dict[str, Any]]:
         """The rows of one calculation of a phonon table."""
+        phonon_method = _validated_method(phonon_method)
         label = self._phonon_table(table)
         phonon_id = str(AlphaID(identifier.split("-")[-1], padlen=8))
         query = f"""
@@ -411,12 +442,16 @@ class PhononRester(BaseRester):
         version: str | None = None,
     ) -> PhononBS | dict[str, Any] | None:
         """The band structure, or None if there is none for this calculation."""
-        extra = f"AND path_convention='{path_type}'" if path_type else ""
+        extra = (
+            f"AND path_convention='{_validated_path_type(path_type)}'"
+            if path_type
+            else ""
+        )
         rows = self._phonon_rows(
             "bandstructures", identifier, phonon_method, version, extra
         )
-        if rows and rows[0].get("bandstructure") is not None:
-            bs = rows[0]["bandstructure"]
+        if rows and rows[0].get("frequencies") is not None:
+            bs = rows[0]
             return PhononBS(**bs) if self.use_document_model else bs
         return None
 
@@ -504,8 +539,8 @@ class PhononRester(BaseRester):
     ) -> PhononDOS | dict[str, Any] | None:
         """The DOS, or None if there is none for this calculation."""
         rows = self._phonon_rows("dos", identifier, phonon_method, version)
-        if rows and rows[0].get("dos") is not None:
-            dos = rows[0]["dos"]
+        if rows and rows[0].get("frequencies") is not None:
+            dos = rows[0]
             return PhononDOS(**dos) if self.use_document_model else dos
         return None
 
@@ -704,7 +739,7 @@ class PhononRester(BaseRester):
                         self._first_available(
                             candidates,
                             lambda pid, method: self._doc_and_dos(pid, method, version),
-                            "DOS",
+                            "DOS and document",
                             material_id,
                         )
                     )
