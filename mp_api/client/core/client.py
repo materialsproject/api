@@ -824,7 +824,11 @@ class BaseRester(_Rester):
             )
         _, bucket, prefix = self._s3_location()
         label, _ = self._get_delta_table(bucket, prefix, refresh=True)
-        counts = self.delta_catalog.partition_row_counts(label)
+        counts = (
+            self.delta_catalog.partition_row_counts(label)
+            if self.partitioned_by_db_version
+            else None
+        )
         if counts is None:
             raise MPRestError(
                 f"The {self.suffix} dataset is not partitioned by database version, "
