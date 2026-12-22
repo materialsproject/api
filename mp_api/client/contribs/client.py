@@ -6,6 +6,7 @@ import functools
 import gzip
 import importlib.metadata
 import itertools
+import json
 import re
 import sys
 import time
@@ -19,7 +20,6 @@ from tempfile import gettempdir
 from typing import TYPE_CHECKING, Literal, cast, overload
 from urllib.parse import urlsplit
 
-import orjson
 import pandas as pd
 import requests
 from bravado.client import SwaggerClient
@@ -35,6 +35,7 @@ from bravado_core.validate import validate_object
 from bson.objectid import ObjectId
 from cachetools import LRUCache, cached  # type: ignore[import-untyped]
 from cachetools.keys import hashkey  # type: ignore[import-untyped]
+from emmet.core.utils import json_dumps
 from jsonschema.exceptions import ValidationError
 from pint.errors import DimensionalityError
 from pyisemail import is_email
@@ -274,7 +275,7 @@ def _run_futures(
 @functools.lru_cache(maxsize=1000)
 def _load(protocol, host, headers_json, project, version):
     spec_dict = _raw_specs(protocol, host, version)
-    headers = orjson.loads(headers_json)
+    headers = json.loads(headers_json)
 
     if not spec_dict["paths"]:
         url = f"{protocol}://{host}"
@@ -305,7 +306,7 @@ def _load(protocol, host, headers_json, project, version):
         protocol,
         host,
         version,
-        orjson.dumps(projects),
+        json_dumps(projects),
         api_key=headers.get("x-api-key"),
     )
     spec.http_client.session.headers.update(headers)
@@ -323,7 +324,7 @@ def _raw_specs(protocol, host, version):
     spec_dict = None
 
     if apispec.exists():
-        spec_dict = orjson.loads(apispec.read_bytes())
+        spec_dict = json.loads(apispec.read_bytes())
         MPCC_LOGGER.debug(
             f"Specs for {origin_url} and {version} re-loaded from {apispec}."
         )
@@ -332,7 +333,7 @@ def _raw_specs(protocol, host, version):
         spec_dict = loader.load_spec(origin_url)
 
         with apispec.open("wb") as f:
-            f.write(orjson.dumps(spec_dict))
+            f.write(json_dumps(spec_dict).encode())
 
         MPCC_LOGGER.debug(f"Specs for {origin_url} and {version} saved as {apispec}.")
 
@@ -360,7 +361,7 @@ def _expand_params(protocol, host, version, projects_json, api_key=None):
     we would attempt to match against the literal regex from the apispec.
     """
     columns = {"string": [], "number": []}
-    projects = orjson.loads(projects_json)
+    projects = json.loads(projects_json)
     query = {"project__in": ",".join(projects)}
     query["_fields"] = "columns"
     url = f"{protocol}://{host}"
@@ -559,7 +560,7 @@ class ContribsClient(SwaggerClient):
         self.headers = headers or {}
         self.headers = {"x-api-key": api_key} if api_key else self.headers
         self.headers["Content-Type"] = "application/json"
-        self.headers_json = orjson.dumps(
+        self.headers_json = json_dumps(
             {k: self.headers[k] for k in sorted(self.headers)}
         )
         self.host = host or MPCC_SETTINGS.API_HOST
@@ -733,7 +734,7 @@ class ContribsClient(SwaggerClient):
         }
 
         if method == "put" and data:
-            kwargs["data"] = orjson.dumps(data)
+            kwargs["data"] = json_dumps(data).encode()
 
         future = getattr(self.session, method)(f"{self.url}/{rel_url}/", **kwargs)
         future.track_id = track_id
@@ -2267,7 +2268,7 @@ class ContribsClient(SwaggerClient):
                                     f"SKIPPED: update of {project_name}/{pk} empty."
                                 )
 
-                            payload = orjson.dumps(c)
+                            payload = json_dumps(c).encode()
                             if len(payload) < MPCC_SETTINGS.MAX_PAYLOAD:
                                 futures.append(put_future(pk, payload))
                             else:
@@ -2276,13 +2277,13 @@ class ContribsClient(SwaggerClient):
                                 )
                         else:
                             next_post_chunk = post_chunk + [c]
-                            next_payload = orjson.dumps(next_post_chunk)
+                            next_payload = json_dumps(next_post_chunk).encode()
                             if (
                                 len(next_post_chunk) > nmax
                                 or len(next_payload) >= MPCC_SETTINGS.MAX_PAYLOAD
                             ):
                                 if post_chunk:
-                                    payload = orjson.dumps(post_chunk)
+                                    payload = json_dumps(post_chunk).encode()
                                     futures.append(post_future(idx, payload))
                                     post_chunk = []
                                     idx += 1
@@ -2295,7 +2296,7 @@ class ContribsClient(SwaggerClient):
                             post_chunk.append(c)
 
                     if post_chunk and len(futures) < ncontribs:
-                        payload = orjson.dumps(post_chunk)
+                        payload = json_dumps(post_chunk).encode()
                         futures.append(post_future(idx, payload))
 
                     if not futures:
@@ -2441,7 +2442,7 @@ class ContribsClient(SwaggerClient):
 
                 for path in paths:
                     with gzip.open(path, "rb") as f:
-                        for c in orjson.loads(f.read()):
+                        for c in json.loads(f.read()):
                             components_loaded[component][c["id"]] = (
                                 component_cls.from_dict(c)
                             )
@@ -2464,7 +2465,7 @@ class ContribsClient(SwaggerClient):
 
             for path in paths:
                 with gzip.open(path, "rb") as f:
-                    for c in orjson.loads(f.read()):
+                    for c in json.loads(f.read()):
                         contrib = MPCDict(c)
                         for component in components_loaded:
                             contrib[component] = [
