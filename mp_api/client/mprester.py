@@ -1518,17 +1518,15 @@ class MPRester(_Rester):
     def get_phonon_dos_by_material_id(
         self,
         material_id: str,
-        phonon_method: Literal["pheasy", "dfpt"] | None = None,
+        phonon_method: Literal["pheasy", "dfpt"] = "pheasy",
         version: str | None = None,
     ) -> PhononDOS | dict[str, Any]:
         """Get phonon density of states data corresponding to a material_id.
 
         Args:
             material_id (str): Materials Project material_id.
-            phonon_method (str or None): phonon method, i.e. pheasy or dfpt. By default,
-                the method is chosen from the material's data: pheasy if it has it,
-                otherwise dfpt. If the pheasy calculation has no DOS, the dfpt one
-                is used (with a warning). A method passed explicitly is never replaced.
+            phonon_method (str): phonon method, pheasy (default) or dfpt. A material
+                with dfpt data only needs phonon_method="dfpt".
             version (str or None): release version of Materials Project's Harmonic Phonon
                 Database, e.g. "v1.2". By default the latest release.
 
@@ -1542,7 +1540,7 @@ class MPRester(_Rester):
     def get_phonon_bandstructure_by_material_id(
         self,
         material_id: str,
-        phonon_method: Literal["pheasy", "dfpt"] | None = None,
+        phonon_method: Literal["pheasy", "dfpt"] = "pheasy",
         path_type: str | BSPathType = BSPathType.setyawan_curtarolo,
         version: str | None = None,
     ) -> PhononBS | dict[str, Any]:
@@ -1550,11 +1548,8 @@ class MPRester(_Rester):
 
         Args:
             material_id (str): Materials Project material_id.
-            phonon_method (str or None): phonon method, i.e. pheasy or dfpt. By default,
-                the method is chosen from the material's data: pheasy if it has it,
-                otherwise dfpt. If the pheasy calculation has no band structure,
-                the dfpt one is used (with a warning). A method passed explicitly
-                is never replaced.
+            phonon_method (str): phonon method, pheasy (default) or dfpt. A material
+                with dfpt data only needs phonon_method="dfpt".
             path_type (BSPathType or str): k-path selection convention for the band structure.
                 pheasy has all conventions; dfpt only has setyawan_curtarolo.
             version (str or None): release version of Materials Project's Harmonic Phonon
