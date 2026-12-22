@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import gzip
+import json
 import sys
 from hashlib import md5
 from typing import TYPE_CHECKING
 
-import orjson
+from emmet.core.utils import json_dumps
 from swagger_spec_validator.common import SwaggerValidationError
 
 from mp_api.client.contribs.settings import MPCC_SETTINGS
@@ -43,7 +44,7 @@ def _compress(data: Any) -> tuple[int, bytes]:
         int : the length of the compressed data
         bytes : the compressed data
     """
-    content = gzip.compress(orjson.dumps(data))
+    content = gzip.compress(json_dumps(data).encode())
     return len(content), content
 
 
@@ -79,7 +80,7 @@ def _chunk_by_size(
 
 def get_md5(d: dict[str, Any]) -> str:
     """Get the MD5 of a JSONable dict."""
-    s = orjson.dumps({k: d[k] for k in sorted(d)})
+    s = json.dumps(d, sort_keys=True).encode("utf-8")
     return md5(s).hexdigest()
 
 

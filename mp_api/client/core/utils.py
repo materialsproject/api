@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import warnings
 from functools import cached_property
@@ -9,7 +10,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from urllib.parse import unquote, urljoin
 
-import orjson
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.dataset as ds
@@ -96,8 +96,8 @@ def load_json(
     json_like: str | bytes, deser: bool = False, encoding: str = "utf-8"
 ) -> Any:
     """Utility to load json in consistent manner."""
-    data = orjson.loads(
-        json_like if isinstance(json_like, bytes) else json_like.encode(encoding)
+    data = json.loads(
+        json_like.decode(encoding) if isinstance(json_like, bytes) else json_like
     )
     return MontyDecoder().process_decoded(data) if deser else data
 

@@ -3,7 +3,7 @@
 import pytest
 
 from mp_api.client.core.exceptions import MPRestError, MPRestWarning
-from mp_api.client.core.utils import LazyImport
+from mp_api.client.core.utils import LazyImport, load_json
 
 
 def test_lazy_import_module():
@@ -166,3 +166,8 @@ def test_api_key_validation(monkeypatch: pytest.MonkeyPatch):
     # Check that pymatgen API key is used
     monkeypatch.setenv("MP_API_KEY", "")
     assert validate_api_key() == other_junk_api_key
+
+
+@pytest.mark.parametrize("payload", ['{"a": [1, "Å"]}', '{"a": [1, "Å"]}'.encode()])
+def test_load_json_accepts_str_and_bytes(payload):
+    assert load_json(payload) == {"a": [1, "Å"]}
