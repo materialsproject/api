@@ -32,7 +32,7 @@ deltalake==1.5.1
     # via mp-api (pyproject.toml)
 deprecated==3.0.1
     # via deltalake
-emmet-core==0.88.5rc0
+emmet-core==0.88.5
     # via mp-api (pyproject.toml)
 fonttools==4.69.1
     # via matplotlib
@@ -86,9 +86,7 @@ numpy==2.5.5
     #   scipy
     #   spglib
 orjson==3.13.0
-    # via
-    #   mp-api (pyproject.toml)
-    #   pymatgen-core
+    # via pymatgen-core
 packaging==26.4
     # via
     #   matplotlib
