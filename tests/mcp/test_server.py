@@ -1,6 +1,8 @@
 import asyncio
 import pytest
 
+pytest.skip("The MCP server is being removed.", allow_module_level=True)
+
 try:
     import fastmcp
 except ImportError:

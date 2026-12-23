@@ -1,5 +1,7 @@
 import pytest
 
+pytest.skip("The MCP server is being removed.", allow_module_level=True)
+
 from mp_api.client.core.exceptions import MPRestError
 from mp_api.mcp.utils import _NeedsMPClient
 

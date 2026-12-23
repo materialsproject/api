@@ -2,6 +2,8 @@ import numpy as np
 from pymatgen.core import Composition
 import pytest
 
+pytest.skip("The MCP server is being removed.", allow_module_level=True)
+
 from mp_api.mcp._schemas import SearchOutput, FetchResult, MaterialMetadata
 from mp_api.mcp.tools import MPCoreMCP
 
