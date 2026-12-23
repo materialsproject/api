@@ -33,6 +33,7 @@ mp\_api.client.routes.materials.bonds.BondsRester
       ~BondsRester.available_fields
       ~BondsRester.delta_backed
       ~BondsRester.delta_catalog
+      ~BondsRester.partitioned_by_db_version
       ~BondsRester.primary_key
       ~BondsRester.query_builder
       ~BondsRester.s3_client

@@ -33,6 +33,7 @@ mp\_api.client.routes.materials.electronic\_structure.BaseESPropertyRester
       ~BaseESPropertyRester.delta_backed
       ~BaseESPropertyRester.delta_catalog
       ~BaseESPropertyRester.es_rester
+      ~BaseESPropertyRester.partitioned_by_db_version
       ~BaseESPropertyRester.primary_key
       ~BaseESPropertyRester.query_builder
       ~BaseESPropertyRester.s3_client

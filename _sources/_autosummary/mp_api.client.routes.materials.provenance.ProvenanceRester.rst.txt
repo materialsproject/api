@@ -33,6 +33,7 @@ mp\_api.client.routes.materials.provenance.ProvenanceRester
       ~ProvenanceRester.available_fields
       ~ProvenanceRester.delta_backed
       ~ProvenanceRester.delta_catalog
+      ~ProvenanceRester.partitioned_by_db_version
       ~ProvenanceRester.primary_key
       ~ProvenanceRester.query_builder
       ~ProvenanceRester.s3_client

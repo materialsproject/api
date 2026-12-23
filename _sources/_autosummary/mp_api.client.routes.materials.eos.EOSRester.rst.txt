@@ -33,6 +33,7 @@ mp\_api.client.routes.materials.eos.EOSRester
       ~EOSRester.available_fields
       ~EOSRester.delta_backed
       ~EOSRester.delta_catalog
+      ~EOSRester.partitioned_by_db_version
       ~EOSRester.primary_key
       ~EOSRester.query_builder
       ~EOSRester.s3_client

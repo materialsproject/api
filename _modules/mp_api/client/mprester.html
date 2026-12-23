@@ -142,7 +142,7 @@
 
 <span class="c1"># Routes whose S3 data isn't partitioned by database version, or that have</span>
 <span class="c1"># no S3 dataset at all (besides STATIC_COLLECTIONS)</span>
-<span class="n">_UNVERSIONED_ROUTES</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"tasks"</span><span class="p">,</span> <span class="s2">"similarity"</span><span class="p">,</span> <span class="s2">"doi"</span><span class="p">}</span>
+<span class="n">_UNVERSIONED_ROUTES</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"tasks"</span><span class="p">,</span> <span class="s2">"similarity"</span><span class="p">,</span> <span class="s2">"doi"</span><span class="p">,</span> <span class="s2">"phonon"</span><span class="p">}</span>
 
 <span class="n">TOP_LEVEL_RESTERS</span> <span class="o">=</span> <span class="p">[</span>
     <span class="s2">"molecules/core"</span><span class="p">,</span>
@@ -1615,22 +1615,23 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">get_phonon_dos_by_material_id</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
         <span class="n">material_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
-        <span class="n">phonon_method</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"pheasy"</span><span class="p">,</span> <span class="s2">"dfpt"</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">phonon_method</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"pheasy"</span><span class="p">,</span> <span class="s2">"dfpt"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"pheasy"</span><span class="p">,</span>
+        <span class="n">version</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">PhononDOS</span> <span class="o">|</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
 <span class="w">        </span><span class="sd">"""Get phonon density of states data corresponding to a material_id.</span>
 
 <span class="sd">        Args:</span>
 <span class="sd">            material_id (str): Materials Project material_id.</span>
-<span class="sd">            phonon_method (str or None): phonon method, i.e. pheasy or dfpt. By default,</span>
-<span class="sd">                the method is chosen from the material's data: pheasy if it has it,</span>
-<span class="sd">                otherwise dfpt. If the pheasy calculation has no DOS, the dfpt one</span>
-<span class="sd">                is used (with a warning). A method passed explicitly is never replaced.</span>
+<span class="sd">            phonon_method (str): phonon method, pheasy (default) or dfpt. A material</span>
+<span class="sd">                with dfpt data only needs phonon_method="dfpt".</span>
+<span class="sd">            version (str or None): release version of Materials Project's Harmonic Phonon</span>
+<span class="sd">                Database, e.g. "v1.2". By default the latest release.</span>
 
 <span class="sd">        Returns:</span>
 <span class="sd">            dos (PhononDOS): PhononDOS object</span>
 <span class="sd">        """</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">materials</span><span class="o">.</span><span class="n">phonon</span><span class="o">.</span><span class="n">get_dos_from_material_id</span><span class="p">(</span>
-            <span class="n">material_id</span><span class="o">=</span><span class="n">material_id</span><span class="p">,</span> <span class="n">phonon_method</span><span class="o">=</span><span class="n">phonon_method</span>
+            <span class="n">material_id</span><span class="o">=</span><span class="n">material_id</span><span class="p">,</span> <span class="n">phonon_method</span><span class="o">=</span><span class="n">phonon_method</span><span class="p">,</span> <span class="n">version</span><span class="o">=</span><span class="n">version</span>
         <span class="p">)</span></div>
 
 
@@ -1639,20 +1640,20 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">get_phonon_bandstructure_by_material_id</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
         <span class="n">material_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
-        <span class="n">phonon_method</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"pheasy"</span><span class="p">,</span> <span class="s2">"dfpt"</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">phonon_method</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"pheasy"</span><span class="p">,</span> <span class="s2">"dfpt"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"pheasy"</span><span class="p">,</span>
         <span class="n">path_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="n">BSPathType</span> <span class="o">=</span> <span class="n">BSPathType</span><span class="o">.</span><span class="n">setyawan_curtarolo</span><span class="p">,</span>
+        <span class="n">version</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">PhononBS</span> <span class="o">|</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
 <span class="w">        </span><span class="sd">"""Get phonon dispersion data corresponding to a material_id.</span>
 
 <span class="sd">        Args:</span>
 <span class="sd">            material_id (str): Materials Project material_id.</span>
-<span class="sd">            phonon_method (str or None): phonon method, i.e. pheasy or dfpt. By default,</span>
-<span class="sd">                the method is chosen from the material's data: pheasy if it has it,</span>
-<span class="sd">                otherwise dfpt. If the pheasy calculation has no band structure,</span>
-<span class="sd">                the dfpt one is used (with a warning). A method passed explicitly</span>
-<span class="sd">                is never replaced.</span>
+<span class="sd">            phonon_method (str): phonon method, pheasy (default) or dfpt. A material</span>
+<span class="sd">                with dfpt data only needs phonon_method="dfpt".</span>
 <span class="sd">            path_type (BSPathType or str): k-path selection convention for the band structure.</span>
 <span class="sd">                pheasy has all conventions; dfpt only has setyawan_curtarolo.</span>
+<span class="sd">            version (str or None): release version of Materials Project's Harmonic Phonon</span>
+<span class="sd">                Database, e.g. "v1.2". By default the latest release.</span>
 
 <span class="sd">        Returns:</span>
 <span class="sd">            bandstructure (PhononBS): PhononBS object</span>
@@ -1661,6 +1662,7 @@
             <span class="n">material_id</span><span class="o">=</span><span class="n">material_id</span><span class="p">,</span>
             <span class="n">phonon_method</span><span class="o">=</span><span class="n">phonon_method</span><span class="p">,</span>
             <span class="n">path_type</span><span class="o">=</span><span class="n">path_type</span><span class="p">,</span>
+            <span class="n">version</span><span class="o">=</span><span class="n">version</span><span class="p">,</span>
         <span class="p">)</span></div>
 
 

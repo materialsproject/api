@@ -33,6 +33,7 @@ mp\_api.client.routes.materials.summary.SummaryRester
       ~SummaryRester.available_fields
       ~SummaryRester.delta_backed
       ~SummaryRester.delta_catalog
+      ~SummaryRester.partitioned_by_db_version
       ~SummaryRester.primary_key
       ~SummaryRester.query_builder
       ~SummaryRester.s3_client

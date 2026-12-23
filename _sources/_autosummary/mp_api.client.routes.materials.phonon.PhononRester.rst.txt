@@ -40,6 +40,7 @@ mp\_api.client.routes.materials.phonon.PhononRester
       ~PhononRester.available_fields
       ~PhononRester.delta_backed
       ~PhononRester.delta_catalog
+      ~PhononRester.partitioned_by_db_version
       ~PhononRester.primary_key
       ~PhononRester.query_builder
       ~PhononRester.s3_client

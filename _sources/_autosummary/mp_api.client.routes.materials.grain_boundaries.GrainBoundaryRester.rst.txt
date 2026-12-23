@@ -33,6 +33,7 @@ mp\_api.client.routes.materials.grain\_boundaries.GrainBoundaryRester
       ~GrainBoundaryRester.available_fields
       ~GrainBoundaryRester.delta_backed
       ~GrainBoundaryRester.delta_catalog
+      ~GrainBoundaryRester.partitioned_by_db_version
       ~GrainBoundaryRester.primary_key
       ~GrainBoundaryRester.query_builder
       ~GrainBoundaryRester.s3_client

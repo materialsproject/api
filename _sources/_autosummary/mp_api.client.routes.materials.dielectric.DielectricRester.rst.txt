@@ -33,6 +33,7 @@ mp\_api.client.routes.materials.dielectric.DielectricRester
       ~DielectricRester.available_fields
       ~DielectricRester.delta_backed
       ~DielectricRester.delta_catalog
+      ~DielectricRester.partitioned_by_db_version
       ~DielectricRester.primary_key
       ~DielectricRester.query_builder
       ~DielectricRester.s3_client

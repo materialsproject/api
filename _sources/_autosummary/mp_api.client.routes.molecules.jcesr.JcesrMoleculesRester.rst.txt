@@ -33,6 +33,7 @@ mp\_api.client.routes.molecules.jcesr.JcesrMoleculesRester
       ~JcesrMoleculesRester.available_fields
       ~JcesrMoleculesRester.delta_backed
       ~JcesrMoleculesRester.delta_catalog
+      ~JcesrMoleculesRester.partitioned_by_db_version
       ~JcesrMoleculesRester.primary_key
       ~JcesrMoleculesRester.query_builder
       ~JcesrMoleculesRester.s3_client

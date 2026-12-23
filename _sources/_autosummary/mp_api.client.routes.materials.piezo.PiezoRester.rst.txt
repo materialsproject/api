@@ -33,6 +33,7 @@ mp\_api.client.routes.materials.piezo.PiezoRester
       ~PiezoRester.available_fields
       ~PiezoRester.delta_backed
       ~PiezoRester.delta_catalog
+      ~PiezoRester.partitioned_by_db_version
       ~PiezoRester.primary_key
       ~PiezoRester.query_builder
       ~PiezoRester.s3_client

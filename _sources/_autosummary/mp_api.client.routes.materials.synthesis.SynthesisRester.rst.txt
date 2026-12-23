@@ -33,6 +33,7 @@ mp\_api.client.routes.materials.synthesis.SynthesisRester
       ~SynthesisRester.available_fields
       ~SynthesisRester.delta_backed
       ~SynthesisRester.delta_catalog
+      ~SynthesisRester.partitioned_by_db_version
       ~SynthesisRester.primary_key
       ~SynthesisRester.query_builder
       ~SynthesisRester.s3_client
