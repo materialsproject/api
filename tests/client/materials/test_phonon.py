@@ -24,7 +24,8 @@ def test_phonon_search():
             custom_field_tests={
                 "material_ids": "mp-149",
                 "identifiers": "mp-149",
-                "phonon_method": "dfpt",
+                "phonon_method": "pheasy",
+                "version": "v1.1",
             },
             sub_doc_fields=[],
         )
