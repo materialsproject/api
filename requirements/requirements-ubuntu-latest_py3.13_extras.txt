@@ -115,7 +115,7 @@ email-validator==2.4.0
     # via
     #   fastmcp-slim
     #   pydantic
-emmet-core[all]==0.88.5rc0
+emmet-core[all]==0.88.5
     # via mp-api (pyproject.toml)
 exceptiongroup==1.3.2
     # via fastmcp-slim
@@ -333,9 +333,7 @@ opentelemetry-api==1.46.2
 optimade==1.5.0
     # via emmet-core
 orjson==3.13.0
-    # via
-    #   mp-api (pyproject.toml)
-    #   pymatgen-core
+    # via pymatgen-core
 packaging==26.4
     # via
     #   fastmcp-slim
