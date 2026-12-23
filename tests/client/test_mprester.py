@@ -613,13 +613,23 @@ loop_
         assert np.allclose(so4_two_minus.energy, solid_energy + 5.542, atol=1e-3)
 
     def test_get_phonon_data_by_material_id(self, mpr):
-        # dfpt only, pheasy only (most materials), and both
-        for material_id in ("mp-2172", "mp-aaahikjt", "mp-149"):
+        # the method defaults to pheasy: pheasy only (most materials), and both
+        for material_id in ("mp-aaahikjt", "mp-149"):
             bs = mpr.get_phonon_bandstructure_by_material_id(material_id)
             assert isinstance(bs, PhononBS)
 
             dos = mpr.get_phonon_dos_by_material_id(material_id)
             assert isinstance(dos, PhononDOS)
+
+        # dfpt only: needs the method
+        with pytest.raises(MPRestError, match='phonon_method="dfpt"'):
+            mpr.get_phonon_dos_by_material_id("mp-2172")
+        bs = mpr.get_phonon_bandstructure_by_material_id(
+            "mp-2172", phonon_method="dfpt"
+        )
+        assert isinstance(bs, PhononBS)
+        dos = mpr.get_phonon_dos_by_material_id("mp-2172", phonon_method="dfpt")
+        assert isinstance(dos, PhononDOS)
 
         bs = mpr.get_phonon_bandstructure_by_material_id(
             "mp-aaahikjt", path_type="hinuma"
